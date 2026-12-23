@@ -84,6 +84,8 @@ class User(Base):
 
     email = Column(String(255), unique=True, index=True)
     phone = Column(String(50))
+    facebook = Column(String(255), nullable=True)
+    instagram = Column(String(255), nullable=True)
 
     first_name = Column(String(100))
     last_name1 = Column(String(100))
@@ -94,7 +96,7 @@ class User(Base):
     company = Column(String(100))
     is_company = Column(Integer, default=0)
     adress = Column(String(200))
-    stripe_account_id = Column(String, nullable=True)
+    stripe_account_id = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     created_by = Column(Integer, nullable=True)
 
@@ -178,6 +180,8 @@ class Event(Base):
     artist = Column(String(255))
     genre = Column(String(100))
     event_date = Column(DateTime)
+    end_date = Column(DateTime, nullable=True)
+    description = Column(Text, nullable=True)
     location = Column(String(255))
     venue = Column(String(255))
 
@@ -253,11 +257,18 @@ class VenueZone(Base):
     name = Column(String(100))
     capacity = Column(Integer)
     price = Column(DECIMAL)
+    zone_type = Column(String(50), default='general')
+    numbered_seats = Column(Integer, default=0)
+    posicion_x = Column(Integer, nullable=True)
+    posicion_y = Column(Integer, nullable=True)
+    ancho = Column(Integer, nullable=True)
+    alto = Column(Integer, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     deleted = Column(Integer, default=0)
 
     venue = relationship("Venues", back_populates="zones")
+    ticket_pricings = relationship("TicketZonePricing", back_populates="zone")
 
 class Seat(Base):
     __tablename__ = "seats"
@@ -306,16 +317,21 @@ class TicketZonePricing(Base):
     __tablename__ = "ticket_zone_pricing"
 
     id = Column(Integer, primary_key=True)
-    zone_id = Column(Integer)
+    zone_id = Column(Integer, ForeignKey("venue_zones.id"))
     event_id = Column(Integer, ForeignKey("events.id"))
 
     zone_name = Column(String(100))
     price = Column(DECIMAL(10, 2))
-
+    
     created_at = Column(DateTime, server_default=func.now())
     deleted = Column(Integer, default=0)
 
     event = relationship("Event", back_populates="zone_pricing")
+    zone = relationship("VenueZone", back_populates="ticket_pricings")
+
+    @property
+    def zone_type(self):
+        return self.zone.zone_type if self.zone else None
 
 
 class PricingRule(Base):
@@ -341,6 +357,9 @@ class Order(Base):
     status = Column(String(20), default="pending", nullable=False)
     total_amount = Column(DECIMAL(10, 2), default=0.00, nullable=False)
     payment_method = Column(String(20), nullable=True)
+    stripe_payment_intent_id = Column(String(255), unique=True, nullable=True)
+    stripe_payment_status = Column(String(50), nullable=True)
+    stripe_connected_account_id = Column(String(255), nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     paid_at = Column(DateTime, nullable=True)
@@ -390,7 +409,7 @@ class Ticket(Base):
 
     seat_number = Column(String(50), nullable=True)
     event_seat_id = Column(
-    Integer,
+    BigInteger,
     ForeignKey("event_seats.id"),
     nullable=True,
     index=True
@@ -400,6 +419,7 @@ class Ticket(Base):
     qr_code = Column(Text, nullable=False)
 
     status = Column(Enum(TicketStatus), default=TicketStatus.VALID, nullable=False)
+    deleted = Column(Integer, default=0, nullable=False)
 
     created_at = Column(TIMESTAMP, server_default=func.current_timestamp())
     validated_at = Column(TIMESTAMP, server_default=func.current_timestamp())

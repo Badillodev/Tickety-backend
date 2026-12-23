@@ -22,6 +22,12 @@ class VenueZoneResponse(BaseModel):
     name: Optional[str]
     price: Optional[Decimal]
     capacity: Optional[int]
+    zone_type: Optional[str]
+    numbered_seats: Optional[int]
+    posicion_x: Optional[int]
+    posicion_y: Optional[int]
+    ancho: Optional[int]
+    alto: Optional[int]
 
     class Config:
         from_attributes = True
@@ -31,6 +37,12 @@ class VenueZoneCreate(BaseModel):
     name: str
     capacity: int
     price: Optional[Decimal] = None
+    zone_type: Optional[str] = None
+    numbered_seats: Optional[int] = None
+    posicion_x: Optional[int] = None
+    posicion_y: Optional[int] = None
+    ancho: Optional[int] = None
+    alto: Optional[int] = None
 
 
 class VenueCreate(BaseModel):

@@ -1,0 +1,10 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+CONFIG_LOCAL.md
+config.example.json
+start-dev.ps1
+test_write.txt
+config.local.json
+.env

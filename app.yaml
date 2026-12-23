@@ -1,0 +1,19 @@
+runtime: python312
+service: api
+
+entrypoint: gunicorn -k uvicorn.workers.UvicornWorker -b :$PORT app.main:app
+
+env_variables:
+  ENVIRONMENT: "production"
+  FRONTEND_URL: "https://tickety-493223.ew.r.appspot.com"
+  DATABASE_URL: "projects/tickety-493223/secrets/tickety-database-url/versions/latest"
+  BACKEND_CONFIG: "projects/tickety-493223/secrets/tickety-backend-config/versions/latest"
+
+beta_settings:
+  cloud_sql_instances: "tickety-493223:europe-west1:tickety-mysql"
+
+instance_class: F1
+
+automatic_scaling:
+  min_instances: 0
+  max_instances: 2

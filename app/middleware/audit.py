@@ -6,17 +6,21 @@ from app.database import SessionLocal
 
 class AuditMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        if request.url.path == "/health/database":
+            return await call_next(request)
 
         # =========================
         # READ BODY (SAFE COPY)
         # =========================
-        body_bytes = await request.body()
+        body_bytes = b""
+        if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+            body_bytes = await request.body()
 
-        # recrear request para que no se rompa el endpoint
-        async def receive():
-            return {"type": "http.request", "body": body_bytes}
+            # recrear request para que no se rompa el endpoint
+            async def receive():
+                return {"type": "http.request", "body": body_bytes}
 
-        request = Request(request.scope, receive)
+            request = Request(request.scope, receive)
 
         response = await call_next(request)
 

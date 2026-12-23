@@ -6,4 +6,6 @@ class UpdateUserRequest(BaseModel):
     company: str | None = None
     address: str | None = None
     phone: str | None = None
+    facebook: str | None = None
+    instagram: str | None = None
     is_company: bool | None = None
