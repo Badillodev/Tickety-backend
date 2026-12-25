@@ -53,10 +53,11 @@ def get_event_tickets(
 @router.post("/", response_model=schemas.Ticket)
 def create_ticket(
     ticket: schemas.TicketCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
 ):
     service = TicketService(db)
-    return service.create_ticket(ticket)
+    return service.create_ticket(ticket, int(user["id"]))
 
 @router.post("/{ticket_id}/transfer", response_model=schemas.Ticket)
 def transfer_ticket(

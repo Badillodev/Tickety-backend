@@ -208,17 +208,10 @@ def get_pricing_rules(event_id: int, db: Session = Depends(get_db)):
 def create_pricing_rule(
     event_id: int,
     rule: schemas.PricingRuleCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
 ):
-
-    # 1. Verificar evento
-    event = db.query(models.Event).filter(
-        models.Event.id == event_id,
-        models.Event.deleted == 0
-    ).first()
-
-    if not event:
-        raise HTTPException(status_code=404, detail="Event not found")
+    EventService(db).require_event_owner(event_id, int(current_user["id"]))
 
     # 2. VALIDAR DUPLICADO (event_id + days_before)
     existing_rule = db.query(models.PricingRule).filter(
@@ -248,7 +241,11 @@ def create_pricing_rule(
 
 
 @router.delete("/pricing-rules/{rule_id}", status_code=204)
-def delete_pricing_rule(rule_id: int, db: Session = Depends(get_db)):
+def delete_pricing_rule(
+    rule_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
 
     # 1. Buscar la regla
     rule = db.query(models.PricingRule).filter(
@@ -258,6 +255,8 @@ def delete_pricing_rule(rule_id: int, db: Session = Depends(get_db)):
 
     if not rule:
         raise HTTPException(status_code=404, detail="Pricing rule not found")
+
+    EventService(db).require_event_owner(rule.event_id, int(current_user["id"]))
 
     # 2. Soft delete
     rule.deleted = 1

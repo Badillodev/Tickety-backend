@@ -23,7 +23,11 @@ class EventService:
 
         return event
 
-    def _get_venue_or_404(self, venue_id: int) -> models.Venues:
+    def _get_venue_or_404(
+        self,
+        venue_id: int,
+        current_user_id: int
+    ) -> models.Venues:
         venue = self.db.query(models.Venues).filter(
             models.Venues.id == venue_id,
             models.Venues.deleted == 0
@@ -31,18 +35,30 @@ class EventService:
 
         if not venue:
             raise HTTPException(status_code=404, detail="Venue not found")
+        if venue.created_by != current_user_id:
+            raise HTTPException(status_code=403, detail="No tienes permiso para usar este recinto")
 
         return venue
 
-    def _validate_seated_venue(self, event_type: models.EventType, venue_id: Optional[int]):
+    def _validate_seated_venue(
+        self,
+        event_type: models.EventType,
+        venue_id: Optional[int],
+        current_user_id: int
+    ):
+        venue = (
+            self._get_venue_or_404(venue_id, current_user_id)
+            if venue_id
+            else None
+        )
+
         if event_type == models.EventType.SEATED:
-            if not venue_id:
+            if venue is None:
                 raise HTTPException(
                     status_code=400,
                     detail="El evento con asientos requiere un recinto numerado."
                 )
 
-            venue = self._get_venue_or_404(venue_id)
             if not venue.seats:
                 raise HTTPException(
                     status_code=400,
@@ -161,7 +177,7 @@ class EventService:
                     detail="La fecha de fin no puede ser anterior a la fecha de inicio"
                 )
             event_type = models.EventType(event.event_type or models.EventType.GENERAL.value)
-            self._validate_seated_venue(event_type, event.venue_id)
+            self._validate_seated_venue(event_type, event.venue_id, current_user_id)
 
             recurring = event.recurring or schemas.RecurringConfig(enabled=False)
             base_date = event.event_date
@@ -229,16 +245,19 @@ class EventService:
 
         return event
 
+    def require_event_owner(self, event_id: int, current_user_id: int) -> models.Event:
+        event = self._get_event_or_404(event_id)
+        if event.created_by != current_user_id:
+            raise HTTPException(status_code=403, detail="No tienes permiso para gestionar este evento")
+        return event
+
     def update_event(
         self,
         event_id: int,
         event_data: schemas.EventUpdate,
         current_user_id: int
     ) -> models.Event:
-        event = self._get_event_or_404(event_id)
-
-        if str(event.created_by) != str(current_user_id):
-            raise HTTPException(status_code=403, detail="No tienes permiso para editar este evento")
+        event = self.require_event_owner(event_id, current_user_id)
 
         data = event_data.dict(exclude_unset=True)
 
@@ -253,7 +272,7 @@ class EventService:
         if "event_type" in data or "venue_id" in data:
             new_type = models.EventType(data.get("event_type", event.event_type))
             new_venue_id = data.get("venue_id", event.venue_id)
-            self._validate_seated_venue(new_type, new_venue_id)
+            self._validate_seated_venue(new_type, new_venue_id, current_user_id)
 
         simple_fields = [
             "title", "artist", "event_date", "location",
@@ -292,10 +311,7 @@ class EventService:
         return event
 
     def delete_event(self, event_id: int, current_user_id: int):
-        event = self._get_event_or_404(event_id)
-
-        if str(event.created_by) != str(current_user_id):
-            raise HTTPException(status_code=403, detail="No tienes permiso para eliminar este evento")
+        event = self.require_event_owner(event_id, current_user_id)
 
         event.deleted = 1
         self.db.commit()
@@ -303,10 +319,7 @@ class EventService:
         return {"message": "Event deleted (soft delete)"}
 
     def toggle_sales(self, event_id: int, current_user_id: int) -> models.Event:
-        event = self._get_event_or_404(event_id)
-
-        if str(event.created_by) != str(current_user_id):
-            raise HTTPException(status_code=403, detail="No tienes permiso para editar este evento")
+        event = self.require_event_owner(event_id, current_user_id)
 
         event.sales_active = 0 if event.sales_active == 1 else 1
         self.db.commit()

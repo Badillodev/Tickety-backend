@@ -3,6 +3,7 @@ from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.database import get_db
+import app.models.models as models
 from app.services.srv_auth import AuthService
 from app.schemas.auth import UpdateUserRequest
 from app.config import JWT_SECRET, JWT_ALGORITHM, STRIPE_SECRET_KEY
@@ -18,27 +19,37 @@ class GoogleToken(BaseModel):
     token: str
 
 
-def get_current_user(token: str = Depends(oauth2_scheme)):
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+):
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id: str = payload.get("id")
-        email: str = payload.get("email")
-
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token inválido"
-            )
-
-        return {
-            "id": user_id,
-            "email": email
-        }
     except jwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token inválido o expirado"
         )
+
+    try:
+        user_id = int(payload.get("id"))
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido"
+        )
+
+    user = db.query(models.User).filter(
+        models.User.id == user_id,
+        models.User.deleted == 0
+    ).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario no autorizado"
+        )
+
+    return {"id": user.id, "email": user.email}
 
 @router.post("/google")
 def google_login(data: GoogleToken, db: Session = Depends(get_db)):
@@ -84,13 +95,12 @@ def cancel_subscription(
     service = AuthService(db)
     return service.cancel_subscription(int(user["id"] if user.get("id") is not None else user["id"]))
 
-@router.post("/invoice/{invoice_id}/pay")
-def pay_invoice(
-    invoice_id: int,
-    db: Session = Depends(get_db)
-):
-    service = AuthService(db)
-    return service.pay_invoice(invoice_id)
+@router.post("/invoice/{invoice_id}/pay", dependencies=[Depends(get_current_user)])
+def pay_invoice(invoice_id: int):
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"El pago de la factura {invoice_id} no está habilitado hasta implementar la propiedad y el cobro"
+    )
 
 @router.post("/stripe/connect")
 def connect_stripe(

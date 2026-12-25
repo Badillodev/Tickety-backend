@@ -74,10 +74,11 @@ def get_zones_by_venue(
 def create_seats_for_venue(
     venue_id: int,
     request: schemas.CreateSeatsRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
 ):
     service = VenueService(db)
-    return service.create_seats_for_venue(venue_id, request)
+    return service.create_seats_for_venue(venue_id, request, int(current_user["id"]))
 
 @router.get("/{venue_id}/seats", response_model=List[schemas.VenueZoneSeatsResponse])
 def get_zone_seats_by_venue(

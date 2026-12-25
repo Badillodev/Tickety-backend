@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 from uuid import uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 
 import app.models.models as models
 import app.schemas.tickets as schemas
@@ -13,13 +13,19 @@ class TicketService:
         self.db = db
 
     def _get_user_by_id(self, user_id: int) -> models.User:
-        user = self.db.query(models.User).filter(models.User.id == user_id).first()
+        user = self.db.query(models.User).filter(
+            models.User.id == user_id,
+            models.User.deleted == 0
+        ).first()
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
         return user
 
     def _get_event(self, event_id: int) -> models.Event:
-        event = self.db.query(models.Event).filter(models.Event.id == event_id).first()
+        event = self.db.query(models.Event).filter(
+            models.Event.id == event_id,
+            models.Event.deleted == 0
+        ).first()
         if not event:
             raise HTTPException(status_code=404, detail="Event not found")
         return event
@@ -81,8 +87,10 @@ class TicketService:
         return list(grouped.values())
 
     def get_tickets_by_event(self, event_id: int, user_id: int, skip: int, limit: int):
-        db_user = self._get_user_by_id(user_id)
-        self._get_event(event_id)
+        self._get_user_by_id(user_id)
+        event = self._get_event(event_id)
+        if event.created_by != user_id:
+            raise HTTPException(status_code=403, detail="No tienes permiso para consultar las entradas del evento")
 
         return (
             self.db.query(models.Ticket)
@@ -106,48 +114,38 @@ class TicketService:
 
     def get_event_tickets(self, event_id: int, user_id: int, skip: int, limit: int):
         db_user = self._get_user_by_id(user_id)
-        user_email = db_user.email
-
-        event = self.db.query(models.Event).join(
-            models.Ticket,
-            models.Ticket.event_id == models.Event.id,
-            isouter=True
-        ).filter(
-            models.Event.id == event_id,
-            or_(
-                models.Event.created_by == user_id,
-                models.Ticket.attendee_email == user_email
-            )
-        ).first()
-
+        event = self._get_event(event_id)
         if not event:
-            raise HTTPException(status_code=403, detail="Not allowed to access this event")
+            raise HTTPException(status_code=404, detail="Event not found")
 
-        return (
-            self.db.query(models.Ticket)
-            .options(joinedload(models.Ticket.event))
-            .filter(
-                models.Ticket.event_id == event_id,
-                models.Ticket.deleted == 0,
-                models.Ticket.order.has(models.Order.status == "paid"),
+        query = self.db.query(models.Ticket).options(
+            joinedload(models.Ticket.event)
+        ).filter(
+            models.Ticket.event_id == event_id,
+            models.Ticket.deleted == 0,
+            models.Ticket.order.has(models.Order.status == "paid")
+        )
+        if event.created_by != user_id:
+            query = query.filter(
                 or_(
                     models.Ticket.user_id == user_id,
-                    models.Ticket.attendee_email == user_email
+                    models.Ticket.attendee_email == db_user.email
                 )
             )
-            .order_by(models.Ticket.id.desc())
-            .offset(skip)
-            .limit(limit)
-            .all()
-        )
 
-    def create_ticket(self, ticket: schemas.TicketCreate):
+        return query.order_by(
+            models.Ticket.id.desc()
+        ).offset(skip).limit(limit).all()
+
+    def create_ticket(self, ticket: schemas.TicketCreate, current_user_id: int):
         event = self.db.query(models.Event).filter(
             models.Event.id == ticket.event_id,
             models.Event.deleted == 0
         ).first()
         if not event:
             raise HTTPException(status_code=404, detail="Event not found")
+        if event.created_by != current_user_id:
+            raise HTTPException(status_code=403, detail="No tienes permiso para crear entradas para este evento")
 
         user = self.db.query(models.User).filter(
             models.User.id == ticket.user_id,
@@ -158,21 +156,24 @@ class TicketService:
 
         venue = self.db.query(models.Venues).filter(
             models.Venues.id == ticket.venue_id,
-            models.Venues.deleted == False
+            models.Venues.deleted == 0
         ).first()
         if not venue:
             raise HTTPException(status_code=404, detail="Venue not found")
+        if event.venue_id != venue.id:
+            raise HTTPException(status_code=403, detail="El recinto no pertenece a este evento")
 
-        ticket_id = f"TICKET-{int(datetime.utcnow().timestamp())}-{uuid4().hex[:8]}"
+        ticket_code = f"TICKET-{int(datetime.now(timezone.utc).timestamp())}-{uuid4().hex[:8]}"
         qr_code = str(uuid4())
 
         db_ticket = models.Ticket(
-            ticket_id=ticket_id,
             event_id=ticket.event_id,
             venue_id=ticket.venue_id,
             user_id=ticket.user_id,
             price=ticket.price,
             seat_number=ticket.seat_number,
+            attendee_email=ticket.buyer_email or user.email,
+            ticket_code=ticket_code,
             qr_code=qr_code,
             status=models.TicketStatus.VALID
         )

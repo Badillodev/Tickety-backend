@@ -1,11 +1,11 @@
-﻿from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from app.database import get_db
-from app.services.srv_audit import AuditService
+﻿from fastapi import APIRouter, Depends, HTTPException
+from app.routers.auth import get_current_user
 
 router = APIRouter(prefix="/audit", tags=["Audit"])
 
-@router.get("/")
-def get_audit_logs(db: Session = Depends(get_db)):
-    service = AuditService(db)
-    return service.get_audit_logs()
+@router.get("/", dependencies=[Depends(get_current_user)])
+def get_audit_logs():
+    raise HTTPException(
+        status_code=403,
+        detail="La lectura de auditoría requiere un rol administrador, aún no disponible"
+    )

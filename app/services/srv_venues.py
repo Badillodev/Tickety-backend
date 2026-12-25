@@ -135,8 +135,21 @@ class VenueService:
             .all()
         )
 
-    def create_seats_for_venue(self, venue_id: int, request: schemas.CreateSeatsRequest):
-        venue = self.get_venue_by_id(venue_id)
+    def create_seats_for_venue(
+        self,
+        venue_id: int,
+        request: schemas.CreateSeatsRequest,
+        user_id: int
+    ):
+        venue = self._get_venue(venue_id, require_owner_id=user_id)
+        zone = self.db.query(models.VenueZone).filter(
+            models.VenueZone.id == request.zone_id,
+            models.VenueZone.venue_id == venue.id,
+            models.VenueZone.deleted == 0
+        ).first()
+        if not zone:
+            raise HTTPException(status_code=404, detail="Zone not found")
+
         new_seats = []
 
         for row in request.rows:
